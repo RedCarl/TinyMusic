@@ -62,6 +62,13 @@ export interface TrackQualities {
   known: boolean;
 }
 
+/** 「选择音源」弹窗里的一条候选：同一首歌在另一个平台上的匹配结果 */
+export interface SourceCandidate {
+  track: Track;
+  /** 0..1 的匹配置信度（标题 0.55 / 歌手 0.30 / 时长 0.15） */
+  score: number;
+}
+
 export interface SearchPage {
   total: number;
   page: number;

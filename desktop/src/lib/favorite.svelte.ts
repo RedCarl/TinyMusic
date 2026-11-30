@@ -7,7 +7,7 @@
  * 后端 favorite_check 已经处理了「清单里记的是别的歌单那份 key」的情况
  * （按歌名+歌手再认一遍），所以这里只按 provider+id 缓存，写入仍以后端为准。
  */
-import { api, type Track } from './api';
+import { api, type Quality, type Track } from './api';
 import { t } from './i18n.svelte';
 import { showToast } from './toast.svelte';
 
@@ -68,13 +68,13 @@ export async function primeFavorites(tracks: Track[]): Promise<void> {
  * 点红心：先按乐观值亮/灭，失败回滚并把错误抛给调用方显示。
  * 后端 `favorite_add` 本身也是先落本地再后台写清单，这里不额外等一下网络。
  */
-export async function toggleFavorite(track: Track): Promise<boolean> {
+export async function toggleFavorite(track: Track, quality?: Quality): Promise<boolean> {
   const before = isFavorite(track);
   const next = !before;
   favoriteUi.known[keyOf(track)] = next;
   try {
     if (next) {
-      await api.favoriteAdd(track);
+      await api.favoriteAdd(track, quality);
       showToast(t('已收藏到网盘'));
     } else {
       await api.favoriteRemove(track);

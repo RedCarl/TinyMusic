@@ -176,14 +176,27 @@ pub async fn dispatch(
             let out = download_retry_failed(state, a.ids).await?;
             serde_json::to_value(out).map_err(|e| e.to_string())
         }
+        "source_candidates" => {
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct A {
+                track: Track,
+                provider: String,
+                limit: Option<u32>,
+            }
+            let a: A = serde_json::from_value(args.clone()).map_err(|e| format!("参数错误: {e}"))?;
+            let out = source_candidates(state, a.track, a.provider, a.limit).await?;
+            serde_json::to_value(out).map_err(|e| e.to_string())
+        }
         "favorite_add" => {
             #[derive(serde::Deserialize)]
             #[serde(rename_all = "camelCase", deny_unknown_fields)]
             struct A {
                 track: Track,
+                quality: Option<String>,
             }
             let a: A = serde_json::from_value(args.clone()).map_err(|e| format!("参数错误: {e}"))?;
-            let out = favorite_add(state, a.track)?;
+            let out = favorite_add(state, a.track, a.quality)?;
             serde_json::to_value(out).map_err(|e| e.to_string())
         }
         "favorite_remove" => {

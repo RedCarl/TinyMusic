@@ -31,6 +31,7 @@
   import TitleBar from './components/TitleBar.svelte';
   import WindowControls from './components/WindowControls.svelte';
   import DownloadDialog from './components/DownloadDialog.svelte';
+  import SourceDialog from './components/SourceDialog.svelte';
   import DownloadFailures from './components/DownloadFailures.svelte';
   import S3IntegrityDialog from './components/S3IntegrityDialog.svelte';
   import ErrorNotice from './components/ErrorNotice.svelte';
@@ -418,6 +419,7 @@
   {/if}
 
   <DownloadDialog />
+  <SourceDialog />
   <DownloadFailures />
   <S3IntegrityDialog />
   <EqualizerDialog />

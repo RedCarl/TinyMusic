@@ -16,7 +16,7 @@ use tinymusic_core::http::HttpClient;
 use tinymusic_core::id3;
 use tinymusic_core::model::*;
 use tinymusic_core::providers::kuwo::KuwoProvider;
-use tinymusic_core::providers::netease::{NeteaseProvider, PlayMode};
+use tinymusic_core::providers::netease::{bridge, NeteaseProvider, PlayMode};
 use tinymusic_core::proxy::StreamProxy;
 use tinymusic_core::s3::{S3Config, S3};
 use tinymusic_core::storage::{DownloadRow, FailedDownload, FailedPart, Storage};
@@ -319,6 +319,26 @@ pub fn replace_ext(key: &str, ext: &str) -> String {
 }
 
 
+/// 失败记录里的 `location`：网盘是 `s3://bucket/key`，本地是文件路径。
+///
+/// 补歌词 / 封面时要的是**纯对象 key**。早先直接把整条 `s3://...` 当 key 传给
+/// put_object，服务端会判 400 `Invalid object key`（音频正常、只有歌词/封面补不上）。
+pub fn key_from_location(location: &str, bucket: &str) -> String {
+    let bucket = bucket.trim();
+    if !bucket.is_empty() {
+        if let Some(rest) = location.strip_prefix(&format!("s3://{bucket}/")) {
+            return rest.to_string();
+        }
+    }
+    if let Some(rest) = location.strip_prefix("s3://") {
+        if let Some((_, key)) = rest.split_once('/') {
+            return key.to_string();
+        }
+    }
+    location.to_string()
+}
+
+
 pub fn is_audio_key(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
     [".mp3", ".flac", ".m4a", ".ogg", ".wav"]
@@ -371,10 +391,14 @@ pub const FAVORITES_PLAYLIST: &str = "喜欢";
 
 /// 点喜欢之后：能对上桶里已有的歌就只写清单；平台歌且桶里没有才下载上传到
 /// 「喜欢」兜底目录。返回失败记录（有的话）让调用方弹窗。
-pub async fn sync_favorite_track(state: &AppState, track: &Track) -> Option<FailedDownload> {
+pub async fn sync_favorite_track(
+    state: &AppState,
+    track: &Track,
+    quality: Option<Quality>,
+) -> Option<FailedDownload> {
     let client = s3_client(state).ok()?;
     let settings = state.settings_snapshot();
-    let q = Quality::from_str(&settings.default_quality);
+    let q = quality.unwrap_or_else(|| Quality::from_str(&settings.default_quality));
 
     match tinymusic_core::favorites::add(&client, &state.storage, track).await {
         Ok(tinymusic_core::favorites::FavoriteAdd::Added { .. }) => None,
@@ -1450,12 +1474,14 @@ pub async fn download_retry_failed(
                     let _ = state.storage.remove_download_failure(&f.id);
                 }
             } else {
+                // location 是 s3://bucket/key，补歌词 / 封面时要换成纯 key
+                let object_key = key_from_location(&f.location, &s3.config().bucket);
                 let left = repair_s3_extras(
                     state.http.clone(),
                     provider,
                     &s3,
                     &f.track,
-                    &f.location,
+                    object_key.as_str(),
                     &f.parts,
                 )
                 .await;
@@ -1519,9 +1545,45 @@ pub async fn download_retry_failed(
 }
 
 
+/// 一首歌在某个平台的候选曲目（同一个平台只有它自己）。
+///
+/// 跨源匹配不可能 100% 准（酷我搜索里翻唱/现场/同名多），所以给「选择音源」弹窗
+/// 返回多首带置信度的候选，让用户自己挑，而不是替他赌一首。
+#[derive(serde::Serialize)]
+pub struct SourceCandidate {
+    pub track: Track,
+    pub score: f32,
+}
+
+pub async fn source_candidates(
+    state: &AppState,
+    track: Track,
+    provider: String,
+    limit: Option<u32>,
+) -> Result<Vec<SourceCandidate>, String> {
+    if provider == track.provider {
+        return Ok(vec![SourceCandidate {
+            track,
+            score: 1.0,
+        }]);
+    }
+    let limit = limit.unwrap_or(8).clamp(1, 20) as usize;
+    let p = state.provider(&provider)?;
+    let found = bridge::find_candidates(p.as_ref(), &track, limit).await;
+    Ok(found
+        .into_iter()
+        .map(|m| SourceCandidate {
+            track: m.track,
+            score: m.score,
+        })
+        .collect())
+}
+
+
 pub fn favorite_add(
     state: &AppState,
     track: Track,
+    quality: Option<String>,
 ) -> Result<(), String> {
     // 红心立刻亮：先记本地 pending，网络操作放后台补写清单
     state
@@ -1531,8 +1593,9 @@ pub fn favorite_add(
     let host = state.host.clone();
     let st = state.strong();
     let track2 = track.clone();
+    let q = quality.map(|q| Quality::from_str(&q));
     tokio::spawn(async move {
-        if let Some(f) = sync_favorite_track(&st, &track2).await {
+        if let Some(f) = sync_favorite_track(&st, &track2, q).await {
             let _ = host.failed(std::slice::from_ref(&f));
         }
     });
@@ -1654,7 +1717,7 @@ pub async fn sync_pending_favorites(state: &AppState) {
     let _ = tinymusic_core::favorites::push_pending_s3(&client, &state.storage).await;
     let pending = state.storage.list_pending_favorites().unwrap_or_default();
     for track in pending.into_iter().filter(|t| t.provider != "s3") {
-        if let Some(f) = sync_favorite_track(state, &track).await {
+        if let Some(f) = sync_favorite_track(state, &track, None).await {
             let _ = state.host.failed(std::slice::from_ref(&f));
         }
     }
@@ -3649,5 +3712,32 @@ impl AppState {
             .get()
             .and_then(|w| w.upgrade())
             .unwrap_or_else(|| panic!("AppState 尚未装配完成或已释放"))
+    }
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::key_from_location;
+
+    #[test]
+    fn strips_bucket_from_s3_uri() {
+        assert_eq!(
+            key_from_location("s3://tinymusic/TinyMusic/喜欢/歌手 - 歌名.flac", "tinymusic"),
+            "TinyMusic/喜欢/歌手 - 歌名.flac"
+        );
+    }
+
+    #[test]
+    fn strips_any_bucket_when_name_mismatches() {
+        assert_eq!(
+            key_from_location("s3://other/TinyMusic/a.flac", "tinymusic"),
+            "TinyMusic/a.flac"
+        );
+    }
+
+    #[test]
+    fn keeps_plain_keys_and_local_paths() {
+        assert_eq!(key_from_location("TinyMusic/a.flac", "b"), "TinyMusic/a.flac");
+        assert_eq!(key_from_location("/Users/x/Music/a.mp3", "b"), "/Users/x/Music/a.mp3");
     }
 }

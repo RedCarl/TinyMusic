@@ -8,6 +8,7 @@
   import { openTrackMenu } from '../lib/trackMenu.svelte';
   import { appCfg } from '../lib/config.svelte';
   import { isFavorite, ensureFavorite, toggleFavorite } from '../lib/favorite.svelte';
+  import { openSourceDialog } from '../lib/source.svelte';
   import { go } from '../lib/router.svelte';
   import { t, tc } from '../lib/i18n.svelte';
 
@@ -15,12 +16,15 @@
     track,
     index = 0,
     queue = [],
-    onFavoriteChange
+    onFavoriteChange,
+    pickSource = false
   }: {
     track: Track;
     index?: number;
     queue?: Track[];
     onFavoriteChange?: (t: Track, fav: boolean) => void;
+    /** 点「下载 / 喜欢」先弹「音源 + 音质」菜单（推荐页用） */
+    pickSource?: boolean;
   } = $props();
 
   let msg = $state('');
@@ -148,7 +152,8 @@
       title={cloudOnly ? t('网盘文件已在云端') : pending ? t('正在下载') : t('下载（含歌词与封面）')}
       aria-label={cloudOnly ? t('网盘文件') : pending ? t('正在下载') : tc('action', '下载')}
       disabled={unavailable || pending || cloudOnly}
-      onclick={() => requestDownload([track])}
+      onclick={() =>
+        pickSource ? void openSourceDialog(track, 'download') : requestDownload([track])}
     >
       {#if pending}
         <span class="spin"><HugeiconsIcon icon={icons.loading} size={ICON_SIZE.inline} /></span>
@@ -162,7 +167,11 @@
         class:on={fav}
         title={fav ? t('取消喜欢') : t('喜欢（收藏到网盘）')}
         aria-label={fav ? t('取消喜欢') : t('喜欢')}
-        onclick={toggleFav}
+        onclick={() => {
+          // 已喜欢直接取消；还没喜欢时先选音源与音质（要写音频进网盘）
+          if (pickSource && !fav) void openSourceDialog(track, 'favorite', { onFavorite: onFavoriteChange });
+          else void toggleFav();
+        }}
       >
         <HugeiconsIcon icon={icons.favorite} size={ICON_SIZE.inline} />
       </button>

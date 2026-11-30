@@ -26,6 +26,8 @@ export const downloadUi = $state({
   err: '',
   doneMsg: '',
   playlistLoading: false,
+  /** 「选择音源」里选的音质；null 表示跟随播放器当前档位 */
+  quality: null as Quality | null,
 });
 
 const keyOf = (track: Track) => `${track.provider}:${track.id}`;
@@ -44,7 +46,7 @@ function markActive(track: Track, on: boolean) {
 }
 
 function currentQuality(): Quality {
-  return player.quality || 'super';
+  return downloadUi.quality ?? (player.quality || 'super');
 }
 
 export function closeDownloadDialog(force = false) {
@@ -69,10 +71,12 @@ export async function loadPlaylists() {
   }
 }
 
-/** 下载入口：按设置决定「直接下载」还是「弹窗选择」 */
-export async function requestDownload(tracks: Track[]) {
+/** 下载入口：按设置决定「直接下载」还是「弹窗选择」。
+ *  `quality` 来自「选择音源」菜单；不传就跟着播放器当前档位。 */
+export async function requestDownload(tracks: Track[], quality?: Quality) {
   const list = tracks.filter((track) => track && !isBlocked(track.availability));
   if (!list.length) return;
+  downloadUi.quality = quality ?? null;
 
   let s3Enabled = false;
   try {

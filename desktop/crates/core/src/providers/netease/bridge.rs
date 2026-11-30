@@ -233,6 +233,90 @@ pub fn score(want: &Track, got: &Track) -> f32 {
     s.clamp(0.0, 1.0)
 }
 
+/// 在任意平台找与 `want` 对应的同一首（酷我以外的方向走这条）。
+///
+/// 酷我单独有 `find_in_kuwo`（多轮查询 + 版本词惩罚），别的平台搜索排序没这么重的
+/// 翻唱倾向，一条「歌名 + 歌手」查询配同一条 `score` 就够。
+pub async fn find_on(p: &dyn MusicProvider, want: &Track) -> Option<Match> {
+    let mut queries = vec![format!("{} {}", want.title, want.artist)];
+    if let Some(first) = artists(&want.artist).first() {
+        queries.push(format!("{} {}", want.title, first));
+    }
+
+    let mut best: Option<Match> = None;
+    for q in queries {
+        let page = match p.search(&q, 0, 20).await {
+            Ok(page) => page,
+            Err(_) => continue,
+        };
+        for cand in page.items {
+            let s = score(want, &cand);
+            let better = best.as_ref().map(|b| s > b.score).unwrap_or(true);
+            if better && s > 0.05 {
+                best = Some(Match {
+                    track: cand.clone(),
+                    score: s,
+                    parts: (
+                        title_score(want, &cand),
+                        artist_score(want, &cand),
+                        duration_score(want.duration_sec, cand.duration_sec),
+                    ),
+                });
+            }
+        }
+        if best.as_ref().map(|b| b.score >= 0.9).unwrap_or(false) {
+            break;
+        }
+    }
+
+    best.filter(|m| m.score >= ACCEPT_SCORE)
+}
+
+
+/// 同一首歌在某个平台上的**多个**候选（按置信度排序）。
+///
+/// `find_in_kuwo` 只返回置信度最高的那一首；用户手动选音源时，
+/// 翻唱/现场版/同名不同曲都可能出现，得给几首让人自己挑。
+/// 这里不过 `ACCEPT_SCORE` 阈值，低分候选也放进来，让调用方（弹窗）标注分数。
+pub async fn find_candidates(p: &dyn MusicProvider, want: &Track, limit: usize) -> Vec<Match> {
+    let mut queries = vec![format!("{} {}", want.title, want.artist)];
+    queries.push(want.title.clone());
+    if let Some(first) = artists(&want.artist).first() {
+        queries.push(format!("{} {}", want.title, first));
+    }
+
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut out: Vec<Match> = Vec::new();
+    for q in queries {
+        let Ok(page) = p.search(&q, 0, 20).await else { continue };
+        for cand in page.items {
+            let id = format!("{}:{}", cand.provider, cand.id);
+            if !seen.insert(id) {
+                continue;
+            }
+            let s = score(want, &cand);
+            if s <= 0.05 {
+                continue;
+            }
+            out.push(Match {
+                track: cand.clone(),
+                score: s,
+                parts: (
+                    title_score(want, &cand),
+                    artist_score(want, &cand),
+                    duration_score(want.duration_sec, cand.duration_sec),
+                ),
+            });
+        }
+        if out.iter().any(|m| m.score >= 0.95) {
+            break;
+        }
+    }
+    out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    out.truncate(limit.max(1));
+    out
+}
+
 /// 在酷我里找与 `want` 对应的一首。
 ///
 /// `kuwo.search` 的排序不可靠，所以这里跑两轮查询、取全部候选里分最高的一首。

@@ -4,7 +4,7 @@
 
 import type { ProgressCallback } from './transport';
 import { invoke, invokeTask, shellInvoke } from './transport';
-import type { Availability, Quality, Track, Codec, AudioFormat, ProviderInfo, QualityCapability, TrackQualities, SearchPage, LyricLine, TrackDetail, AlbumRef, ArtistPage, AlbumPage, PlayerSource, DownloadRow, FavoriteDuplicate, S3IntegrityIssue, S3IntegrityReport, S3FixProgress, FailedPartName, FailedPart, FailedDownload, Settings, S3PlaylistInfo, S3TrackRow, S3ImportResult, PlaylistRef, PlaylistPage, PlaylistDetail, AuthMethod, AuthCapability, Session, Progress } from './types';
+import type { Availability, Quality, Track, Codec, AudioFormat, ProviderInfo, QualityCapability, TrackQualities, SearchPage, LyricLine, TrackDetail, AlbumRef, ArtistPage, AlbumPage, PlayerSource, DownloadRow, FavoriteDuplicate, S3IntegrityIssue, S3IntegrityReport, S3FixProgress, FailedPartName, FailedPart, FailedDownload, Settings, S3PlaylistInfo, S3TrackRow, S3ImportResult, PlaylistRef, PlaylistPage, PlaylistDetail, AuthMethod, AuthCapability, Session, Progress, SourceCandidate } from './types';
 
 export const api = {
   providers: () => invoke<ProviderInfo[]>('get_providers'),
@@ -60,7 +60,11 @@ export const api = {
     invoke<void>('download_failure_dismiss', { id }),
   downloadFailuresClear: () => invoke<void>('download_failures_clear'),
 
-  favoriteAdd: (track: Track) => invoke<void>('favorite_add', { track }),
+  /** 同一首歌在别的平台上的候选（同平台只有它自己）；「选择音源」弹窗用 */
+  sourceCandidates: (track: Track, provider: string, limit = 8) =>
+    invoke<SourceCandidate[]>('source_candidates', { track, provider, limit }),
+  favoriteAdd: (track: Track, quality?: Quality) =>
+    invoke<void>('favorite_add', { track, quality }),
   favoriteRemove: (track: Track) =>
     invoke<void>('favorite_remove', {
       provider: track.provider,

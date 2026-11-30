@@ -209,7 +209,7 @@
         <div class="daily-side" style={sideH ? `height:${sideH}px` : undefined}>
           <div class="list">
             {#each preview as track, i (track.provider + track.id + i)}
-              <TrackRow track={track} index={i} queue={songs} />
+              <TrackRow track={track} index={i} queue={songs} pickSource />
             {/each}
           </div>
         </div>
