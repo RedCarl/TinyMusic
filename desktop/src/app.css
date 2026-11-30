@@ -26,6 +26,12 @@
   --r-lg: var(--radius); /* 14px 面板、播放器 */
   --r-md: calc(var(--radius) * 0.8); /* 11px 控件 */
   --r-sm: calc(var(--radius) * 0.6); /* 8px 小件 */
+
+  /* 控件圆角：所有按钮（文字 / 图标 / 主次）统一用 --btn-radius；
+     只有「标签、徽标」这类非按钮的小胶囊用 --chip-radius，
+     圆形按钮（播放键、封面悬浮键）保持 50%。 */
+  --btn-radius: var(--r-sm); /* 8px */
+  --chip-radius: 999px;
   --r: var(--r-md); /* 兼容旧名 */
 
   /* 右侧内容区那块玻璃的圆角：默认跟卡片一样大，Windows 上改成跟窗口一致 */
@@ -411,7 +417,7 @@ button {
   color: inherit;
   background: none;
   border: none;
-  border-radius: var(--r);
+  border-radius: var(--btn-radius);
   cursor: pointer;
   transition:
     background-color 140ms ease-out,
@@ -914,7 +920,7 @@ aside nav button {
   align-items: center;
   gap: 10px;
   padding: 6px 10px;
-  border-radius: var(--r-sm);
+  border-radius: var(--btn-radius);
   color: var(--fg2);
   font-size: 13.5px;
   text-align: left;
@@ -1176,7 +1182,7 @@ h1 {
 
 .chips button,
 .mini {
-  border-radius: 999px;
+  border-radius: var(--btn-radius);
   padding: 6px 14px;
   color: var(--fg2);
   font-size: 13px;
@@ -1204,7 +1210,7 @@ button.primary {
   align-items: center;
   gap: 6px;
   padding: 8px 16px;
-  border-radius: var(--r-md);
+  border-radius: var(--btn-radius);
   font-size: 13px;
   font-weight: 600;
 }
@@ -1223,7 +1229,7 @@ button.primary {
   align-items: center;
   gap: 6px;
   padding: 8px 16px;
-  border-radius: var(--r-md);
+  border-radius: var(--btn-radius);
   background-color: var(--glass-control);
   box-shadow: var(--control-shadow);
   color: var(--fg2);
@@ -1259,7 +1265,7 @@ button.primary {
 }
 
 .searchbar button {
-  border-radius: var(--r-md);
+  border-radius: var(--btn-radius);
   padding: 0 22px;
   font-weight: 600;
 }
@@ -1497,7 +1503,7 @@ button.primary {
   height: 26px;
   display: grid;
   place-items: center;
-  border-radius: var(--r-sm);
+  border-radius: var(--btn-radius);
   color: var(--fg3);
 }
 
@@ -1521,7 +1527,7 @@ button.primary {
 }
 
 .pager button {
-  border-radius: var(--r-sm);
+  border-radius: var(--btn-radius);
   padding: 6px 16px;
   color: var(--fg2);
 }
@@ -1633,7 +1639,7 @@ button.primary {
 }
 
 .actions button {
-  border-radius: var(--r-md);
+  border-radius: var(--btn-radius);
   padding: 8px 16px;
   color: var(--fg2);
 }
@@ -1790,7 +1796,7 @@ button.primary {
 }
 
 .meta-chip {
-  border-radius: 999px;
+  border-radius: var(--chip-radius);
   padding: 2px 9px;
   color: var(--fg2);
   font-size: 11px;
@@ -1859,7 +1865,7 @@ button.primary {
 
 .tabs button {
   padding: 5px 15px;
-  border-radius: 999px;
+  border-radius: var(--chip-radius);
   background-color: transparent;
   box-shadow: none;
   color: var(--fg2);
@@ -2142,7 +2148,7 @@ button.primary {
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--chip-radius);
   color: var(--fg2);
   font-size: 11px;
 }
@@ -2413,7 +2419,7 @@ button.primary {
   flex: none;
   display: block;
   padding: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--btn-radius);
   overflow: hidden;
   background: linear-gradient(150deg, var(--cover-a), var(--cover-b));
   box-shadow:
@@ -2489,7 +2495,7 @@ button.primary {
 .srcchip {
   margin-right: 7px;
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--chip-radius);
   background-color: rgba(255, 255, 255, 0.1);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   color: var(--bar-ink);
@@ -2503,7 +2509,7 @@ button.primary {
 .qchip {
   margin-left: 7px;
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--chip-radius);
   background-color: rgba(255, 255, 255, 0.16);
   color: var(--bar-ink);
   font-size: 9px;
@@ -2846,7 +2852,7 @@ button.primary {
   height: 26px;
   display: grid;
   place-items: center;
-  border-radius: var(--r-sm);
+  border-radius: var(--btn-radius);
   color: var(--fg3);
 }
 
@@ -3068,7 +3074,7 @@ button.primary {
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: var(--r-sm);
+  border-radius: var(--btn-radius);
   color: var(--fg3);
 }
 
@@ -3795,7 +3801,7 @@ button.primary {
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: var(--r-sm);
+  border-radius: var(--btn-radius);
   background-color: var(--glass-control);
   box-shadow:
     inset 0 1px 0 var(--glass-control-rim), 0 0 0 1px var(--glass-edge);
@@ -3900,7 +3906,7 @@ button.primary {
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: var(--r-sm);
+  border-radius: var(--btn-radius);
   color: var(--fg3);
 }
 
@@ -4140,7 +4146,7 @@ button.primary {
   align-items: center;
   gap: 2px;
   padding: 3px 4px 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--chip-radius);
 }
 
 .hkw {
@@ -4774,7 +4780,7 @@ aside .foot {
 .sk-btn {
   width: 106px;
   height: 32px;
-  border-radius: 999px;
+  border-radius: var(--btn-radius);
 }
 
 .sk-btn.ghost {
@@ -4993,7 +4999,7 @@ aside .foot {
 .sk-act {
   width: 22px;
   height: 22px;
-  border-radius: 7px;
+  border-radius: var(--btn-radius);
 }
 
 .sk-s3cover,

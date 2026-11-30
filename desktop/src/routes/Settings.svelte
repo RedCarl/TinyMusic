@@ -807,7 +807,7 @@
   .st-seg button {
     height: 26px;
     padding: 0 12px;
-    border-radius: 6px;
+    border-radius: var(--btn-radius);
     color: var(--fg2);
     font-size: 12px;
     white-space: nowrap;
