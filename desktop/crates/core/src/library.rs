@@ -156,10 +156,8 @@ pub async fn list_s3_playlists_report(
             let Some(entries) = folders.get(&name) else {
                 continue;
             };
-            // 「喜欢」只是兜底存储，不是歌单，不列进来
-            if name == FAVORITES_PLAYLIST {
-                continue;
-            }
+            // 「喜欢」目录和普通歌单一样列出来（它只是存歌的目录）；
+            // 真正的「喜欢」列表来自 favorites.json。
             if !is_playlist_folder(&name, entries) {
                 continue;
             }

@@ -1603,9 +1603,10 @@ pub fn favorite_add(
 }
 
 
-/// 取消喜欢：先写清单（失败就把本地回滚、报错），再按规则删对象。
+/// 取消喜欢：只改清单（失败就报错、本地不动），不删任何文件。
 ///
-/// 只有指向「喜欢」兜底目录的条目才会删文件，歌单里的原文件一根毫毛不动。
+/// 「喜欢」目录只是一个存歌的目录，删歌要在歌单里显式删除；
+/// 取消喜欢顺手删文件会让另一台设备直接少一首歌。
 pub async fn favorite_remove(
     state: &AppState,
     provider: String,
@@ -2204,8 +2205,6 @@ pub async fn s3_playlists(state: &AppState) -> Result<Vec<S3PlaylistInfo>, Strin
         .storage
         .list_s3_playlists()
         .map_err(|e| e.to_string())?;
-    // 「喜欢」只是兜底存储，不是歌单，不列进来
-    names.retain(|n| n != FAVORITES_PLAYLIST);
     let client = s3_client(&state).ok();
 
     // 整库列一次：既能把别的设备建的歌单补进来，也顺手拿到每个目录的对象
@@ -2235,9 +2234,6 @@ pub async fn s3_playlists(state: &AppState) -> Result<Vec<S3PlaylistInfo>, Strin
                     .push(key.clone());
             }
             for name in playlists_from_keys(&keys, &prefix) {
-                if name == FAVORITES_PLAYLIST {
-                    continue;
-                }
                 let Some(entries) = folders.get(&name) else {
                     continue;
                 };

@@ -13,8 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::download::build_filename;
 use crate::library::{
-    favorite_key, favorites_folder, find_sibling, is_audio_key, is_favorite_key,
-    parse_track_filename,
+    favorite_key, favorites_folder, find_sibling, is_audio_key, parse_track_filename,
 };
 use crate::model::{Availability, Quality, Track};
 use crate::s3::S3;
@@ -108,10 +107,11 @@ fn now_secs() -> i64 {
 /// 备份文件名里的内容摘要取几个字节（8 个十六进制字符）
 const BACKUP_TAG_BYTES: usize = 4;
 
-/// 清单读出来的样子。桶里那份如果不是当前格式，用完要把 v2 回写一次。
+/// 清单读出来的样子。桶里那份如果不是当前格式，现在也只读不改（原文已有备份）。
 struct LoadedManifest {
     manifest: FavoritesManifest,
-    /// 是旧写法 / 版本号对不上：回写一次就永久理顺
+    /// 是旧写法 / 版本号对不上。现在拉取不再回写，保留它只为诊断与测试。
+    #[allow(dead_code)]
     rewritten: bool,
 }
 
@@ -687,7 +687,7 @@ pub async fn commit(
     Ok(())
 }
 
-/// 取消喜欢：清单里删条目；只有「喜欢」目录里的兜底副本才删对象。
+/// 取消喜欢：只在清单里删条目，不删任何文件。
 pub async fn remove(client: &S3, storage: &Storage, key: &str) -> Result<(), String> {
     remove_inner(client, storage, key, None).await
 }
@@ -713,7 +713,6 @@ async fn remove_inner(
     if key.is_empty() && hint.is_none() {
         return Err("曲目 key 为空".into());
     }
-    let prefix = client.normalized_prefix();
     let dedupe = match hint {
         Some((title, artist)) if !title.trim().is_empty() || !artist.trim().is_empty() => {
             favorite_key(title, artist)
@@ -724,26 +723,19 @@ async fn remove_inner(
         }
     };
 
-    let mut removed_key: Option<String> = None;
     if let Some(mut manifest) = load_manifest(client).await? {
         let before = manifest.items.len();
         manifest.items.retain(|e| {
-            let hit = (!key.is_empty() && e.key == key)
-                || (!dedupe.is_empty() && e.dedupe_key() == dedupe);
-            if hit && removed_key.is_none() {
-                removed_key = Some(e.key.clone());
-            }
-            !hit
+            !((!key.is_empty() && e.key == key)
+                || (!dedupe.is_empty() && e.dedupe_key() == dedupe))
         });
         if manifest.items.len() != before {
             save_manifest(client, &manifest).await?;
         }
     }
 
-    let target = removed_key.unwrap_or_else(|| key.to_string());
-    if is_favorite_key(&target, &prefix) {
-        delete_object_with_siblings(client, &target).await;
-    }
+    // 取消喜欢只动清单，不删任何文件：「喜欢」目录按约定只是一个存歌的目录，
+    // 删歌是用户在歌单里的显式操作，不能被一次心跳动作顺手做掉。
 
     if let Ok(rows) = storage.list_favorites() {
         for t in rows {
@@ -767,44 +759,34 @@ async fn delete_object_with_siblings(client: &S3, key: &str) {
 
 // ---------- 拉取 ----------
 
-/// 拉「喜欢」：清单是唯一真源；顺带校验对象还在不在、把本地缓存对齐。
+/// 拉「喜欢」：清单是唯一真源。
+///
+/// **只读**：改 key、剪条目都只影响这次展示，绝不回写清单。
+/// 以前这里会把「key 换到更优副本」「对象不在列表里」的结果存回网盘，
+/// 一次超时或不完整的列表就会永久删掉收藏，另一台设备跟着消失。
 pub async fn pull(client: &S3, storage: &Storage) -> Result<Vec<Track>, String> {
     migrate_v2(client, storage).await?;
     let index = bucket_index(client).await?;
-    let mut changed = false;
     let mut manifest = match read_manifest(client).await? {
-        ManifestRead::Read(loaded) => {
-            // 桶里还是旧格式：这次顺手回写成 v2
-            changed = loaded.rewritten;
-            loaded.manifest
-        }
-        // 清单坏了（原文已备份）：按「喜欢」目录和本地记录重建，别让喜欢列表变空
-        ManifestRead::Unreadable => {
-            changed = true;
-            build_manifest(client, storage, &index).await?
-        }
+        ManifestRead::Read(loaded) => loaded.manifest,
+        // 清单读不懂（原文已备份）：不重建、不覆盖，用「喜欢」目录 + 本地记录兜住展示
+        ManifestRead::Unreadable => build_manifest(client, storage, &index).await?,
         ManifestRead::Missing => FavoritesManifest::default(),
     };
-    changed |= resolve_unkeyed(&index, &mut manifest);
+    resolve_unkeyed(&index, &mut manifest);
 
     let mut kept: Vec<FavoriteEntry> = Vec::new();
     for mut entry in manifest.items.drain(..) {
+        // 展示时指向桶里最优的那份副本，但不写回清单
         if let Some(canonical) = index.canonical_for(&entry.title, &entry.artist) {
-            if canonical != entry.key {
-                entry.key = canonical;
-                changed = true;
-            }
+            entry.key = canonical;
         }
         if !index.contains(&entry.key) {
-            changed = true;
             continue;
         }
         kept.push(entry);
     }
     manifest.items = kept;
-    if changed {
-        let _ = save_manifest(client, &manifest).await;
-    }
 
     let rows = entries_to_rows(client, &index, &manifest);
     sync_cache(storage, &rows);
@@ -920,33 +902,38 @@ pub async fn rekey(
 // ---------- 迁移 ----------
 
 /// 一次性把「目录 = 收藏」迁成 JSON 清单。不删任何文件。
+///
+/// 只有**桶里真的没有清单**（404）时才生成一份；已经存在的清单一律不动——
+/// 包括读不懂的（原文已备份）——否则一次读失败就会用重建结果覆盖掉网盘上的收藏。
 pub async fn migrate_v2(client: &S3, storage: &Storage) -> Result<(), String> {
     if storage.meta_get(MIGRATED_META).is_some() {
         return Ok(());
     }
     let index = bucket_index(client).await?;
 
-    // 已经有清单：补本地镜像；是旧写法就顺手回写成 v2（写不进去也没关系，
-    // 只读密钥照样能浏览，原文已经在 load_manifest_ex 里备份过了）
-    if let Some(loaded) = load_manifest_ex(client).await? {
-        let mut manifest = loaded.manifest;
-        let mut changed = loaded.rewritten;
-        changed |= resolve_unkeyed(&index, &mut manifest);
-        if changed {
-            let _ = save_manifest(client, &manifest).await;
+    match read_manifest(client).await? {
+        ManifestRead::Read(loaded) => {
+            // 已有清单：只补本地镜像，不回写
+            let mut manifest = loaded.manifest;
+            resolve_unkeyed(&index, &mut manifest);
+            let rows = entries_to_rows(client, &index, &manifest);
+            sync_cache(storage, &rows);
         }
-        let rows = entries_to_rows(client, &index, &manifest);
-        sync_cache(storage, &rows);
-        let _ = storage.meta_set(MIGRATED_META, "1");
-        return Ok(());
+        ManifestRead::Unreadable => {
+            // 读不懂：不重建、不覆盖，只把能看到的镜像到本地
+            let manifest = build_manifest(client, storage, &index).await?;
+            let rows = entries_to_rows(client, &index, &manifest);
+            sync_cache(storage, &rows);
+        }
+        ManifestRead::Missing => {
+            // 真没有清单：一次性按「喜欢」目录 + 本地记录生成 v2。
+            // 写不进去（比如只读密钥）也不挡浏览，本地镜像照样能显示喜欢。
+            let manifest = build_manifest(client, storage, &index).await?;
+            let _ = save_manifest(client, &manifest).await;
+            let rows = entries_to_rows(client, &index, &manifest);
+            sync_cache(storage, &rows);
+        }
     }
-
-    // 没有清单，或者清单读不懂（原文已经备份）：按「喜欢」目录 + 本地记录重建。
-    // 写不进去（比如只读密钥）也不挡浏览，本地镜像照样能显示喜欢。
-    let manifest = build_manifest(client, storage, &index).await?;
-    let _ = save_manifest(client, &manifest).await;
-    let rows = entries_to_rows(client, &index, &manifest);
-    sync_cache(storage, &rows);
     let _ = storage.meta_set(MIGRATED_META, "1");
     Ok(())
 }
